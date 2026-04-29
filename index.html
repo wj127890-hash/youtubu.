@@ -1,0 +1,404 @@
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube 100-Day Cloud Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            color: #3d1520;
+            margin: 0; padding: 0;
+            min-height: 100vh;
+            background-color: #fff0f5;
+            background-image:
+                radial-gradient(ellipse 900px 700px at 10% 10%, rgba(255,182,193,0.55) 0%, transparent 65%),
+                radial-gradient(ellipse 600px 600px at 90% 5%,  rgba(255,210,225,0.45) 0%, transparent 65%),
+                radial-gradient(ellipse 800px 700px at 55% 85%, rgba(255,192,203,0.45) 0%, transparent 65%),
+                radial-gradient(ellipse 500px 400px at 80% 55%, rgba(255,220,230,0.35) 0%, transparent 65%);
+            background-attachment: fixed;
+        }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        .day-card.active {
+            background: linear-gradient(135deg, #ff6b9d, #ff9eb5);
+            color: white;
+            transform: scale(1.05);
+            border-color: #ffb6c1;
+            box-shadow: 0 8px 20px rgba(255,107,157,0.4);
+        }
+        .day-card.is-today::after {
+            content: 'TODAY';
+            position: absolute;
+            bottom: -12px;
+            font-size: 7px;
+            color: #ff6b9d;
+            font-weight: 900;
+        }
+
+        .loading-overlay {
+            position: fixed; inset: 0;
+            background: rgba(255,240,245,0.95);
+            z-index: 50;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            gap: 1rem;
+        }
+        .hidden { display: none; }
+
+        .participant-card {
+            background: rgba(255,255,255,0.82);
+            backdrop-filter: blur(8px);
+            transition: all 0.2s ease;
+        }
+        .progress-gradient {
+            background: linear-gradient(90deg, #ff6b9d 0%, #ffb6c1 100%);
+        }
+        .glass-card {
+            background: rgba(255,255,255,0.72);
+            backdrop-filter: blur(12px);
+        }
+
+        .grid-panel {
+            max-height: 0;
+            overflow: hidden;
+            opacity: 0;
+            transition: max-height 0.38s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.28s ease;
+        }
+        .grid-panel.open { max-height: 420px; opacity: 1; }
+
+        .mini-cell {
+            aspect-ratio: 1;
+            border-radius: 3px;
+            cursor: pointer;
+            transition: transform 0.1s, opacity 0.15s;
+        }
+        .mini-cell:hover { transform: scale(1.2); opacity: 0.75; }
+    </style>
+</head>
+<body class="pb-20">
+
+    <!-- 로딩 화면 -->
+    <div id="loading" class="loading-overlay">
+        <div class="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-pink-400"></div>
+        <p class="text-pink-400 font-medium animate-pulse text-center w-full">데이터를 동기화 중입니다...</p>
+    </div>
+
+    <!-- 헤더 -->
+    <header class="sticky top-0 z-10 bg-white/80 backdrop-blur-md border-b border-pink-200/60 p-4">
+        <div class="max-w-md mx-auto">
+            <h1 class="text-xl font-bold flex items-center gap-2 mb-2 text-[#c2185b]">
+                <i data-lucide="youtube" class="text-red-400"></i>
+                100일 챌린지 기록장
+            </h1>
+            <div id="dayScroller" class="flex gap-2 overflow-x-auto py-4 no-scrollbar scroll-smooth"></div>
+        </div>
+    </header>
+
+    <main class="max-w-md mx-auto p-4 space-y-6">
+        <!-- 메인 상태 카드 -->
+        <div class="glass-card rounded-3xl p-6 border border-pink-200/60 shadow-[0_4px_30px_rgba(255,182,193,0.4)] relative overflow-hidden">
+            <div class="absolute top-0 right-0 p-4 opacity-10">
+                <i data-lucide="award" class="w-24 h-24 text-pink-400"></i>
+            </div>
+
+            <div class="flex justify-between items-start mb-8 relative z-10">
+                <div>
+                    <h2 id="currentDayDisplay" class="text-5xl font-black text-[#ff6b9d] mb-1 tracking-tighter">Day 1</h2>
+                    <p id="selectedDayDateDisplay" class="text-pink-400 font-bold text-lg flex items-center gap-2">
+                        <i data-lucide="calendar" class="w-4 h-4 text-pink-400"></i>
+                        계산 중...
+                    </p>
+                </div>
+                <div class="text-right">
+                    <p class="text-pink-300 text-[10px] font-black uppercase tracking-widest mb-1">Today</p>
+                    <p id="todayDate" class="text-[#ff6b9d] font-bold text-xs bg-pink-50 border border-pink-200 px-2 py-1 rounded-lg inline-block">2026.04.12</p>
+                </div>
+            </div>
+
+            <div class="space-y-3 relative z-10">
+                <div class="flex justify-between text-xs font-bold">
+                    <span class="text-pink-300 uppercase tracking-wide">Overall Progress</span>
+                    <span id="totalPercent" class="text-[#ff6b9d] font-black">0%</span>
+                </div>
+                <div class="w-full bg-pink-100/80 rounded-full h-4 overflow-hidden p-[2px] border border-pink-200/40">
+                    <div id="totalProgressBar" class="progress-gradient h-full rounded-full transition-all duration-1000 ease-out shadow-[0_0_12px_rgba(255,107,157,0.5)]" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 멤버 리스트 -->
+        <div class="space-y-4">
+            <div class="flex justify-between items-center px-1">
+                <h3 class="text-lg font-bold flex items-center gap-2 text-[#c2185b]">
+                    <i data-lucide="check-circle-2" class="w-5 h-5 text-[#ff6b9d]"></i>
+                    완료 체크
+                </h3>
+                <span class="text-[10px] text-pink-300 font-medium">터치하여 기록하세요</span>
+            </div>
+            <div id="participantList" class="grid gap-3"></div>
+        </div>
+
+        <!-- 설정 -->
+        <div class="pt-8 border-t border-pink-200/40">
+            <button onclick="toggleSettings()" class="flex items-center gap-2 text-pink-300 text-[11px] font-bold hover:text-pink-500 transition-colors mx-auto bg-white/50 px-4 py-2 rounded-full border border-pink-200/50">
+                <i data-lucide="settings" class="w-3.5 h-3.5"></i> 시작일 설정 (D-1 변경)
+            </button>
+            <div id="settingsPanel" class="hidden mt-6 p-6 bg-white/90 rounded-2xl border border-pink-200 shadow-xl">
+                <label class="block text-sm font-bold text-pink-400 mb-4 text-center">챌린지 시작 날짜(Day 1)를 선택하세요</label>
+                <input type="date" id="startDateInput" class="bg-pink-50 text-[#3d1520] p-4 rounded-2xl w-full border border-pink-200 outline-none focus:ring-2 focus:ring-pink-300/50 transition-all text-center font-bold text-xl">
+                <p class="text-[10px] text-pink-300 mt-3 text-center leading-relaxed">릴리님, 2026년 4월 9일로 설정되어 있습니다.<br>오늘(4월 12일)은 자동으로 Day 4가 됩니다.</p>
+                <button onclick="saveStartDate()" class="mt-4 w-full bg-gradient-to-r from-[#ff6b9d] to-[#ffb6c1] hover:opacity-90 text-white py-4 rounded-2xl font-black transition-all shadow-lg shadow-pink-300/40 active:scale-95">
+                    설정 저장하기
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // ---------------------------------------------------------
+        const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwtqf4zst8yDakPpgiYQEJi13rQRqx-e1nefhimzEjvmBT5qviFYW0WbGlsWS-p-miUMQ/exec";
+        // ---------------------------------------------------------
+
+        const participants = ["릴리", "JY", "효승", "망고", "소양", "정미"];
+        let selectedDay = 1;
+        let allRecords = [];
+        let expandedIdx = null;
+
+        let challengeStartDate = localStorage.getItem('challengeStartDate') || "2026-04-09";
+
+        async function fetchData() {
+            showLoading(true);
+            try {
+                const response = await fetch(SCRIPT_URL);
+                allRecords = await response.json();
+                updateDisplay();
+                updateOverallProgress();
+            } catch (e) {
+                console.error(e);
+                alert("데이터 연동에 실패했습니다. 구글 시트 배포를 확인해 주세요.");
+            }
+            showLoading(false);
+        }
+
+        async function toggleCheck(name) {
+            if (!allRecords[selectedDay - 1]) return;
+            const currentVal = allRecords[selectedDay - 1][name];
+            const isNowChecked = !(currentVal === "TRUE" || currentVal === true);
+            allRecords[selectedDay - 1][name] = isNowChecked ? "TRUE" : "FALSE";
+            renderParticipants();
+            updateOverallProgress();
+            try {
+                await fetch(SCRIPT_URL, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    body: JSON.stringify({ day: selectedDay, name: name, checked: isNowChecked })
+                });
+            } catch (e) {
+                alert("저장 중 오류가 발생했습니다.");
+                fetchData();
+            }
+        }
+
+        function toggleGrid(idx) {
+            const panel = document.getElementById(`gp-${idx}`);
+            if (!panel) return;
+            if (expandedIdx === idx) {
+                expandedIdx = null;
+                panel.classList.remove('open');
+            } else {
+                if (expandedIdx !== null) {
+                    const prev = document.getElementById(`gp-${expandedIdx}`);
+                    if (prev) prev.classList.remove('open');
+                }
+                expandedIdx = idx;
+                panel.classList.add('open');
+            }
+        }
+
+        function buildMiniGrid(name) {
+            const startDate = new Date(challengeStartDate);
+            const getDate = (dayNum) => new Date(startDate.getTime() + (dayNum - 1) * 86400000);
+            const fmtLabel = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
+            const fmtTitle = (i) => { const d = getDate(i); return `Day ${i} · ${d.getMonth()+1}월 ${d.getDate()}일`; };
+
+            let rows = '';
+            for (let row = 0; row < 10; row++) {
+                const firstDay = row * 10 + 1;
+                const label = fmtLabel(getDate(firstDay));
+                let cells = '';
+                for (let col = 0; col < 10; col++) {
+                    const i = firstDay + col;
+                    const val = allRecords[i - 1] ? allRecords[i - 1][name] : null;
+                    const isSuccess = (val === "TRUE" || val === true);
+                    const isActive = (i === selectedDay);
+                    const bg = isSuccess ? '#ff6b9d' : '#fad4e3';
+                    const ring = isActive ? 'outline:2px solid #ff6b9d;outline-offset:1px;position:relative;z-index:1;' : '';
+                    cells += `<div class="mini-cell" onclick="event.stopPropagation();selectDay(${i})" title="${fmtTitle(i)}" style="background:${bg};${ring}"></div>`;
+                }
+                rows += `
+                    <div style="margin-bottom:4px;">
+                        <div style="font-size:8px;color:#f0a0bf;font-weight:700;margin-bottom:2px;">${label}</div>
+                        <div style="display:grid;grid-template-columns:repeat(10,1fr);gap:3px;">${cells}</div>
+                    </div>`;
+            }
+            return `<div style="padding-top:14px;border-top:1px solid rgba(255,182,193,0.5);margin-top:14px;">${rows}</div>`;
+        }
+
+        function getFormattedDateForDay(dayNumber) {
+            const start = new Date(challengeStartDate);
+            const targetDate = new Date(start.getTime() + (dayNumber - 1) * 24 * 60 * 60 * 1000);
+            const month = targetDate.getMonth() + 1;
+            const date = targetDate.getDate();
+            const dayNames = ['일', '월', '화', '수', '목', '금', '토'];
+            return `${month}월 ${date}일 (${dayNames[targetDate.getDay()]})`;
+        }
+
+        function renderDayScroller() {
+            const container = document.getElementById('dayScroller');
+            container.innerHTML = '';
+            const todayNum = calculateCurrentDayNumber();
+            for (let i = 1; i <= 100; i++) {
+                const isToday = i === todayNum;
+                const btn = document.createElement('button');
+                btn.className = `day-card relative flex-shrink-0 w-14 h-20 rounded-2xl flex flex-col items-center justify-center text-xs font-bold border transition-all bg-white/70 text-pink-300 border-pink-200/60 ${isToday ? 'is-today' : ''}`;
+                btn.innerHTML = `<span class="text-[8px] mb-1 opacity-50">DAY</span><span class="text-lg">${i}</span>`;
+                btn.onclick = () => selectDay(i);
+                btn.id = `day-btn-${i}`;
+                container.appendChild(btn);
+            }
+            selectDay(todayNum);
+        }
+
+        function calculateCurrentDayNumber() {
+            const start = new Date(challengeStartDate);
+            start.setHours(0,0,0,0);
+            const now = new Date();
+            now.setHours(0,0,0,0);
+            const diffDays = Math.floor((now - start) / (1000 * 60 * 60 * 24)) + 1;
+            return Math.max(1, Math.min(100, diffDays));
+        }
+
+        function selectDay(day) {
+            selectedDay = day;
+            document.querySelectorAll('.day-card').forEach(btn => {
+                const d = parseInt(btn.id.replace('day-btn-', ''));
+                if (d === selectedDay) {
+                    btn.classList.add('active');
+                    btn.classList.remove('bg-white/70', 'text-pink-300', 'border-pink-200/60');
+                } else {
+                    btn.classList.remove('active');
+                    btn.classList.add('bg-white/70', 'text-pink-300', 'border-pink-200/60');
+                }
+            });
+            const activeBtn = document.getElementById(`day-btn-${day}`);
+            if (activeBtn) {
+                setTimeout(() => activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }), 100);
+            }
+            updateDisplay();
+        }
+
+        function updateDisplay() {
+            const dayDisplay = document.getElementById('currentDayDisplay');
+            if (dayDisplay) dayDisplay.innerText = `Day ${selectedDay}`;
+            const dateDisplay = document.getElementById('selectedDayDateDisplay');
+            if (dateDisplay) {
+                dateDisplay.innerHTML = `<i data-lucide="calendar" class="w-4 h-4 text-pink-400"></i> ${getFormattedDateForDay(selectedDay)}`;
+            }
+            renderParticipants();
+            lucide.createIcons();
+        }
+
+        function renderParticipants() {
+            const list = document.getElementById('participantList');
+            if (!list) return;
+            list.innerHTML = '';
+            if (allRecords.length === 0) return;
+
+            participants.forEach((name, idx) => {
+                const val = allRecords[selectedDay - 1] ? allRecords[selectedDay - 1][name] : "FALSE";
+                const isChecked = (val === "TRUE" || val === true);
+                const successCount = allRecords.filter(row => row[name] === "TRUE" || row[name] === true).length;
+                const isOpen = expandedIdx === idx;
+
+                const card = document.createElement('div');
+                card.className = `participant-card flex flex-col p-5 rounded-3xl border transition-all duration-300 cursor-pointer ${isChecked ? 'border-pink-300/50 bg-pink-50/60' : 'border-pink-200/50 shadow-sm'}`;
+                card.onclick = () => toggleGrid(idx);
+
+                card.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-4">
+                            <div class="w-12 h-12 rounded-full flex items-center justify-center font-black text-xl ${isChecked ? 'text-white shadow-[0_5px_15px_rgba(255,107,157,0.4)]' : 'bg-pink-100 text-pink-400'}" style="${isChecked ? 'background:linear-gradient(135deg,#ff6b9d,#ffb6c1)' : ''}">
+                                ${name[0]}
+                            </div>
+                            <div>
+                                <span class="text-lg font-bold block ${isChecked ? 'text-pink-300 line-through' : 'text-[#3d1520]'}">${name}</span>
+                                <span class="text-xs font-bold text-[#ff6b9d]">${successCount}일 업로드</span>
+                            </div>
+                        </div>
+                        <div class="w-8 h-8 flex items-center justify-center" onclick="event.stopPropagation();toggleCheck('${name}')">
+                            <div class="w-7 h-7 border-2 rounded-xl flex items-center justify-center transition-all duration-300 ${isChecked ? 'border-pink-400 rotate-0' : 'border-pink-200 rotate-12'}" style="${isChecked ? 'background:linear-gradient(135deg,#ff6b9d,#ffb6c1)' : ''}">
+                                <i data-lucide="check" class="w-4 h-4 text-white ${isChecked ? 'block' : 'hidden'}"></i>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="gp-${idx}" class="grid-panel${isOpen ? ' open' : ''}">
+                        ${buildMiniGrid(name)}
+                    </div>
+                `;
+                list.appendChild(card);
+            });
+            lucide.createIcons();
+        }
+
+        function updateOverallProgress() {
+            const total = 100 * participants.length;
+            let count = 0;
+            allRecords.forEach(row => {
+                participants.forEach(name => { if (row[name] === "TRUE" || row[name] === true) count++; });
+            });
+            const percent = total > 0 ? Math.round((count / total) * 100) : 0;
+            const percentEl = document.getElementById('totalPercent');
+            const progressEl = document.getElementById('totalProgressBar');
+            if (percentEl) percentEl.innerText = `${percent}%`;
+            if (progressEl) progressEl.style.width = `${percent}%`;
+        }
+
+        function showLoading(show) {
+            const loader = document.getElementById('loading');
+            if (loader) loader.classList.toggle('hidden', !show);
+        }
+
+        function toggleSettings() {
+            const panel = document.getElementById('settingsPanel');
+            if (panel) panel.classList.toggle('hidden');
+        }
+
+        function saveStartDate() {
+            const newDate = document.getElementById('startDateInput').value;
+            if (newDate) {
+                challengeStartDate = newDate;
+                localStorage.setItem('challengeStartDate', newDate);
+                renderDayScroller();
+                toggleSettings();
+            }
+        }
+
+        window.onload = () => {
+            const now = new Date();
+            const todayStr = `${now.getFullYear()}.${String(now.getMonth()+1).padStart(2,'0')}.${String(now.getDate()).padStart(2,'0')}`;
+            const todayDateEl = document.getElementById('todayDate');
+            if (todayDateEl) todayDateEl.innerText = todayStr;
+            const startDateInput = document.getElementById('startDateInput');
+            if (startDateInput) startDateInput.value = challengeStartDate;
+            renderDayScroller();
+            fetchData();
+        };
+    </script>
+</body>
+</html>
